@@ -73,6 +73,14 @@ Appli gratuite **Scriptable** → nouveau script → colle `widget/space-widget.
 
 > APK de debug : pour une mise à jour, désinstalle d'abord l'ancienne version si Android refuse.
 
+### Emploi du temps (Mac et Android)
+
+Onglet **📅 Jour** → « Importer une capture de mon emploi du temps » (sur Mac tu peux aussi glisser l'image). Claude lit tes cours (il faut la clé Claude), et chaque jour affiche tes cours heure par heure puis les tâches à rendre ce jour-là. L'emploi du temps est enregistré sur l'appareil : importe la capture sur chacun.
+
+### Sans Notion
+
+Laisse Notion vide dans les réglages : les notes restent sur l'appareil (pas de partage Mac ↔ téléphone).
+
 ## Développement
 - `mac/Shared/` : modèle, Notion, Claude (utilisés par l'appli, le widget et les tests)
 - `mac/Space/` : l'appli (fenêtre, barre des menus, réglages, Trousseau)
