@@ -64,6 +64,15 @@ Il traite 5 mails récents par heure (hors Promotions et Réseaux sociaux) et le
 ### Bonus : widget iPhone
 Appli gratuite **Scriptable** → nouveau script → colle `widget/space-widget.js` (avec ton secret Notion et l'ID de la base) → ajoute un widget Scriptable.
 
+### Android (APK)
+
+1. Télécharge `Space.apk` (artefact **Space-Android** de l'onglet Actions sur GitHub).
+2. Ouvre-le sur le téléphone et autorise « installer des applis inconnues ».
+3. ⚙ Réglages : mets **le même token Notion et la même base** que sur le Mac → les notes sont partagées : ajoute sur l'un, elles apparaissent sur l'autre.
+4. Widget : appui long sur l'écran d'accueil → Widgets → Space. Il se met à jour toutes les 30 min.
+
+> APK de debug : pour une mise à jour, désinstalle d'abord l'ancienne version si Android refuse.
+
 ## Développement
 - `mac/Shared/` : modèle, Notion, Claude (utilisés par l'appli, le widget et les tests)
 - `mac/Space/` : l'appli (fenêtre, barre des menus, réglages, Trousseau)
