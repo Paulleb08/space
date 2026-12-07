@@ -63,6 +63,16 @@ final class SpaceTests: XCTestCase {
         XCTAssertEqual(Item.libelle(jours: -2, date: Date()), "en retard (2 j)")
     }
 
+    func testEmploiDuTemps() throws {
+        let texte = #"{"cours":[{"jour":2,"debut":"14h00","fin":"16:00","matiere":"Maths","salle":""},{"jour":1,"debut":"8:30","fin":"10:30","matiere":"Anglais","salle":"A1"},{"jour":9,"debut":"08:00","fin":"09:00","matiere":"X","salle":""},{"jour":3,"debut":"midi","fin":"13:00","matiere":"Y","salle":""}]}"#
+        let rep = try JSONSerialization.data(withJSONObject: ["stop_reason": "end_turn", "content": [["type": "text", "text": texte]]])
+        let cours = try XCTUnwrap(Claude.lireCours(rep))
+        XCTAssertEqual(cours.map(\.matiere), ["Anglais", "Maths"])
+        XCTAssertEqual(cours.map(\.debut), ["08:30", "14:00"])
+        XCTAssertNil(Claude.heure("25:00"))
+        XCTAssertEqual(Onglet.jour.filtre(Item.exemples).map(\.id), ["2"])
+    }
+
     func testGrilleDuMois() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Paris")!

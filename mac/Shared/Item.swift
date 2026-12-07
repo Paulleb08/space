@@ -65,9 +65,17 @@ extension Item {
             Item(id: "7", titre: "idée cadeau", categorie: nil, echeance: nil),
         ]
     }
+
+    static var coursExemples: [Claude.Cours] {
+        (1...5).flatMap { j in [
+            Claude.Cours(jour: j, debut: "08:30", fin: "10:30", matiere: "Mathématiques", salle: "B204"),
+            Claude.Cours(jour: j, debut: "13:30", fin: "15:30", matiere: j % 2 == 0 ? "Physique" : "Anglais", salle: "A12"),
+        ] }
+    }
 }
 
 enum Onglet: String, CaseIterable, Identifiable {
+    case jour = "📅 Jour"
     case avenir = "⏰ À venir"
     case devoirs = "📚 Devoirs"
     case courses = "🛒 Courses"
@@ -76,8 +84,9 @@ enum Onglet: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    func filtre(_ items: [Item], projet: Categorie = .projetPro) -> [Item] {
+    func filtre(_ items: [Item], projet: Categorie = .projetPro, jour: Date = Date()) -> [Item] {
         switch self {
+        case .jour: return items.filter { $0.echeance?.hasPrefix(Item.jour.string(from: jour)) == true }
         case .avenir: return items.filter { $0.echeance != nil }
         case .devoirs: return items.filter { $0.categorie == .devoir }
         case .courses: return items.filter { $0.categorie == .courses }

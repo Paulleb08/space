@@ -33,16 +33,51 @@ struct Claude {
     ]
 
     func classer(_ texte: String) async throws -> Classement? {
-        let corps: [String: Any] = [
-            "model": "claude-opus-5-5",
-            "max_tokens": 2048,
-            "fallbacks": "default",
-            "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": Claude.schema]],
-            "system": Claude.consigne(aujourdhui: Item.jour.string(from: Date())),
-            "messages": [["role": "user", "content": texte]],
+        Claude.lire(try await envoyer(system: Claude.consigne(aujourdhui: Item.jour.string(from: Date())), contenu: texte, schema: Claude.schema, max: 2048))
+    }
+
+    /// Weekly course read from a timetable screenshot.
+    struct Cours: Codable, Hashable {
+        var jour: Int // 1 = Monday … 7 = Sunday
+        var debut: String // "HH:MM"
+        var fin: String
+        var matiere: String
+        var salle: String
+    }
+
+    static let consigneEdt = "Voici une capture de mon emploi du temps hebdomadaire. Liste chaque cours : jour (1 = lundi … 7 = dimanche), debut et fin au format HH:MM, matiere, salle (\"\" si absente)."
+
+    static let schemaEdt: [String: Any] = {
+        let chaine = ["type": "string"]
+        let cours: [String: Any] = [
+            "type": "object",
+            "properties": ["jour": ["type": "integer"], "debut": chaine, "fin": chaine, "matiere": chaine, "salle": chaine],
+            "required": ["jour", "debut", "fin", "matiere", "salle"],
+            "additionalProperties": false,
         ]
+        return ["type": "object", "properties": ["cours": ["type": "array", "items": cours]], "required": ["cours"], "additionalProperties": false]
+    }()
+
+    func emploiDuTemps(jpeg: Data) async throws -> [Cours]? {
+        let contenu: [[String: Any]] = [
+            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]],
+            ["type": "text", "text": Claude.consigneEdt],
+        ]
+        return Claude.lireCours(try await envoyer(system: nil, contenu: contenu, schema: Claude.schemaEdt, max: 8192))
+    }
+
+    private func envoyer(system: String?, contenu: Any, schema: [String: Any], max: Int) async throws -> Data {
+        var corps: [String: Any] = [
+            "model": "claude-opus-5-5",
+            "max_tokens": max,
+            "fallbacks": "default",
+            "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": schema]],
+            "messages": [["role": "user", "content": contenu]],
+        ]
+        if let system { corps["system"] = system }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
+        req.timeoutInterval = 120
         req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         req.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
@@ -51,18 +86,42 @@ struct Claude {
         let (data, rep) = try await session.data(for: req)
         let code = (rep as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw AppError(message: "Claude \(code) : \(String(decoding: data, as: UTF8.self).prefix(200))") }
-        return Claude.lire(data)
+        return data
     }
 
-    /// Model output is untrusted: keep only known categories and well-formed dates. nil on refusal / truncation.
-    static func lire(_ reponse: Data) -> Classement? {
+    /// JSON answer of the model, nil on refusal / truncation.
+    private static func json(_ reponse: Data) -> [String: Any]? {
         guard
             let obj = try? JSONSerialization.jsonObject(with: reponse) as? [String: Any],
             obj["stop_reason"] as? String == "end_turn",
             let blocs = obj["content"] as? [[String: Any]],
-            let texte = blocs.first(where: { $0["type"] as? String == "text" })?["text"] as? String,
-            let json = try? JSONSerialization.jsonObject(with: Data(texte.utf8)) as? [String: Any]
+            let texte = blocs.first(where: { $0["type"] as? String == "text" })?["text"] as? String
         else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(texte.utf8)) as? [String: Any]
+    }
+
+    /// Keeps only courses with a valid weekday and times, sorted by day then start.
+    static func lireCours(_ reponse: Data) -> [Cours]? {
+        guard let liste = json(reponse)?["cours"] as? [[String: Any]] else { return nil }
+        return liste.compactMap { o -> Cours? in
+            guard let jour = o["jour"] as? Int, (1...7).contains(jour),
+                  let debut = heure(o["debut"] as? String), let fin = heure(o["fin"] as? String) else { return nil }
+            return Cours(jour: jour, debut: debut, fin: fin,
+                         matiere: String((o["matiere"] as? String ?? "").prefix(80)), salle: String((o["salle"] as? String ?? "").prefix(40)))
+        }
+        .sorted { ($0.jour, $0.debut) < ($1.jour, $1.debut) }
+    }
+
+    /// "8:30", "08h30" → "08:30"; nil if not a time.
+    static func heure(_ s: String?) -> String? {
+        guard let s = s?.trimmingCharacters(in: .whitespaces),
+              let m = s.wholeMatch(of: #/(\d{1,2})[:h]([0-5]\d)/#), let h = Int(m.1), h < 24 else { return nil }
+        return String(format: "%02d:%@", h, String(m.2))
+    }
+
+    /// Model output is untrusted: keep only known categories and well-formed dates. nil on refusal / truncation.
+    static func lire(_ reponse: Data) -> Classement? {
+        guard let json = json(reponse) else { return nil }
         return Classement(
             categorie: (json["categorie"] as? String).flatMap(Categorie.init(rawValue:)),
             echeance: dateValide(json["echeance"] as? String)

@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var projet: Categorie = .projetPro
     @State private var mois = Date()
     @State private var jourChoisi: String?
+    @State private var jourVu = Date()
+    @State private var importer = false
 
     var body: some View {
         ScrollView {
@@ -24,6 +26,7 @@ struct ContentView: View {
                     .overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
                     .padding(.top, 10)
                 }
+                if onglet == .jour { journee.padding(.top, 18) }
                 if !store.statut.isEmpty {
                     Text(store.statut.uppercased())
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -49,6 +52,62 @@ struct ContentView: View {
         }
         .foregroundStyle(Theme.encre)
         .background(Theme.papier)
+        .fileImporter(isPresented: $importer, allowedContentTypes: [.image]) { resultat in
+            if case .success(let url) = resultat { Task { await store.importerEdt(url) } }
+        }
+        .onAppear { if CommandLine.arguments.contains("-jour") { onglet = .jour } } // CI screenshot of the day view
+    }
+
+    /// Day view: courses hour by hour (from the imported timetable); the day's tasks are listed below.
+    private var journee: some View {
+        let semaine = Calendar(identifier: .iso8601).component(.weekday, from: jourVu) // 1 = Sunday
+        let jourISO = semaine == 1 ? 7 : semaine - 1
+        let duJour = store.cours.filter { $0.jour == jourISO }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button { jourVu = Calendar.current.date(byAdding: .day, value: -1, to: jourVu) ?? jourVu } label: { Image(systemName: "arrow.left") }
+                Text(jourVu.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                    .font(.system(size: 22, weight: .black)).frame(maxWidth: .infinity)
+                Button { jourVu = Calendar.current.date(byAdding: .day, value: 1, to: jourVu) ?? jourVu } label: { Image(systemName: "arrow.right") }
+            }
+            .buttonStyle(.plain).font(.system(size: 18, weight: .black))
+            VStack(spacing: 0) {
+                if duJour.isEmpty {
+                    Text("PAS DE COURS").font(.system(size: 12, weight: .bold, design: .monospaced)).opacity(0.5)
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(Array(duJour.enumerated()), id: \.offset) { i, k in
+                    HStack(spacing: 0) {
+                        VStack(alignment: .leading) {
+                            Text(k.debut).font(.system(size: 14, weight: .black, design: .monospaced))
+                            Text(k.fin).font(.system(size: 11, design: .monospaced)).opacity(0.7)
+                        }
+                        .foregroundStyle(Theme.papier).padding(8).frame(width: 76, alignment: .leading).frame(maxHeight: .infinity)
+                        .background(Theme.encre)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(k.matiere).font(.system(size: 15, weight: .bold))
+                            if !k.salle.isEmpty { Text(k.salle).font(.system(size: 11, weight: .semibold, design: .monospaced)).opacity(0.6) }
+                        }
+                        .padding(10)
+                        Spacer()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .overlay(alignment: .top) { if i > 0 { Rectangle().fill(Theme.encre).frame(height: 1) } }
+                }
+            }
+            .overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
+            Button { importer = true } label: {
+                Text("📷 IMPORTER UNE CAPTURE DE MON EMPLOI DU TEMPS").font(.system(size: 11, weight: .heavy))
+                    .padding(.horizontal, 10).padding(.vertical, 6).overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
+            }
+            .buttonStyle(.plain).disabled(store.occupe)
+            Text("ou glisse l'image ici").font(.system(size: 10, design: .monospaced)).opacity(0.5)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            Task { await store.importerEdt(url) }
+            return true
+        }
     }
 
     private var entete: some View {
@@ -118,12 +177,13 @@ struct ContentView: View {
     }
 
     private var listeAffichee: [Item] {
-        let base = onglet.filtre(store.items, projet: projet)
+        let base = onglet.filtre(store.items, projet: projet, jour: jourVu)
         guard onglet == .avenir, let jourChoisi else { return base }
         return base.filter { $0.echeance?.hasPrefix(jourChoisi) == true }
     }
 
     private var titreListe: String {
+        if onglet == .jour { return "À FAIRE CE JOUR" }
         if onglet == .avenir, let j = jourChoisi, let d = Item.jour.date(from: j) {
             return "LE " + d.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased()
         }
