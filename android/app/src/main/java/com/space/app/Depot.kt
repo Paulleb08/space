@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 
 /** Settings + offline cache. Private prefs (allowBackup=false keeps the keys on the phone). */
 class Depot(context: Context) {
@@ -25,6 +26,7 @@ class Depot(context: Context) {
 
     /** Blocking. Returns a warning (Claude failure) or null; Notion errors are thrown. */
     fun rafraichir(): String? {
+        if (!configure) return null // local mode: nothing to sync
         var items = notion.lister()
         var avertissement: String? = null
         val ia = claude
@@ -49,14 +51,36 @@ class Depot(context: Context) {
         var cat = categorie
         var ech = date
         if (cat == null) claude?.runCatching { classer(texte) }?.getOrNull()?.let { cat = it.categorie; ech = ech ?: it.echeance }
-        notion.creer(Notion.fusion(Notion.titre(texte), Notion.categorie(cat), Notion.echeance(ech)))
+        if (configure) notion.creer(Notion.fusion(Notion.titre(texte), Notion.categorie(cat), Notion.echeance(ech)))
+        else sauver(cache() + Item(UUID.randomUUID().toString(), texte, cat, ech))
     }
 
-    fun deplacer(item: Item, c: Categorie) = notion.modifier(item.id, Notion.categorie(c))
-    fun terminer(item: Item) = notion.modifier(item.id, Notion.fait())
+    fun deplacer(item: Item, c: Categorie) =
+        if (configure) notion.modifier(item.id, Notion.categorie(c)) else sauver(cache().map { if (it.id == item.id) it.copy(categorie = c) else it })
+
+    fun terminer(item: Item) =
+        if (configure) notion.modifier(item.id, Notion.fait()) else sauver(cache().filter { it.id != item.id })
+
+    /** Blocking. Rebuilds the weekly timetable from a screenshot. */
+    fun importerEdt(jpeg: ByteArray) {
+        val ia = claude ?: throw IOException("Ajoute ta clé Claude dans ⚙ pour lire une capture")
+        val cours = ia.emploiDuTemps(jpeg)
+        if (cours.isNullOrEmpty()) throw IOException("Aucun cours reconnu sur la capture")
+        val a = JSONArray()
+        cours.forEach { a.put(JSONObject().put("jour", it.jour).put("debut", it.debut).put("fin", it.fin).put("matiere", it.matiere).put("salle", it.salle)) }
+        prefs.edit().putString("edt", a.toString()).apply()
+    }
+
+    fun edt(): List<Claude.Cours> = runCatching {
+        val a = JSONArray(prefs.getString("edt", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Claude.Cours(it.getInt("jour"), it.getString("debut"), it.getString("fin"), it.getString("matiere"), it.getString("salle")) }
+    }.getOrDefault(emptyList())
+
+    // Local notes live under their own key so configuring Notion later never overwrites them.
+    private val cle get() = if (configure) "cache" else "local"
 
     fun cache(): List<Item> = runCatching {
-        val a = JSONArray(prefs.getString("cache", "[]"))
+        val a = JSONArray(prefs.getString(cle, "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             Item(it.getString("id"), it.getString("titre"), Categorie.de(it.optString("categorie")), it.optString("echeance").ifEmpty { null })
         }
@@ -65,6 +89,6 @@ class Depot(context: Context) {
     fun sauver(items: List<Item>) {
         val a = JSONArray()
         items.forEach { a.put(JSONObject().put("id", it.id).put("titre", it.titre).put("categorie", it.categorie?.nom ?: "").put("echeance", it.echeance ?: "")) }
-        prefs.edit().putString("cache", a.toString()).apply()
+        prefs.edit().putString(cle, a.toString()).apply()
     }
 }

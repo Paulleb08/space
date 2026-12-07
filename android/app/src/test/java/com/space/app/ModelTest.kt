@@ -36,6 +36,20 @@ class ModelTest {
         assertNull(Claude.lire(rep("max_tokens", """{"categorie":"Courses""")))
     }
 
+    @Test fun emploiDuTemps() {
+        val texte = """{"cours":[{"jour":2,"debut":"14h00","fin":"16:00","matiere":"Maths","salle":""},
+            {"jour":1,"debut":"8:30","fin":"10:30","matiere":"Anglais","salle":"A1"},
+            {"jour":9,"debut":"08:00","fin":"09:00","matiere":"X","salle":""},
+            {"jour":3,"debut":"midi","fin":"13:00","matiere":"Y","salle":""}]}"""
+        val rep = JSONObject().put("stop_reason", "end_turn")
+            .put("content", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", texte)))
+        val cours = Claude.lireCours(rep)!!
+        assertEquals(listOf("Anglais", "Maths"), cours.map { it.matiere })
+        assertEquals("08:30", cours[0].debut)
+        assertEquals("14:00", cours[1].debut)
+        assertNull(Claude.heure("25:00"))
+    }
+
     @Test fun calendrierEtOnglets() {
         val dec = Calendrier.jours(YearMonth.of(2026, 12))
         assertEquals(35, dec.size)
@@ -45,5 +59,6 @@ class ModelTest {
         assertEquals(listOf("idée cadeau"), Onglet.TRIER.filtre(ex).map { it.titre })
         assertEquals(6, Onglet.AVENIR.filtre(ex).size)
         assertEquals("demain", Item.libelle(1, LocalDate.now()))
+        assertEquals(listOf("Lait, œufs, pâtes"), Onglet.JOUR.filtre(ex).map { it.titre })
     }
 }

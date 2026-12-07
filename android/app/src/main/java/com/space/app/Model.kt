@@ -49,13 +49,18 @@ data class Item(val id: String, val titre: String, val categorie: Categorie?, va
                 Item("7", "idée cadeau", null, null),
             )
         }
+
+        fun coursExemples(): List<Claude.Cours> = (1..5).flatMap { j ->
+            listOf(Claude.Cours(j, "08:30", "10:30", "Mathématiques", "B204"), Claude.Cours(j, "13:30", "15:30", if (j % 2 == 0) "Physique" else "Anglais", "A12"))
+        }
     }
 }
 
 enum class Onglet(val titre: String) {
-    AVENIR("⏰ À venir"), DEVOIRS("📚 Devoirs"), COURSES("🛒 Courses"), PROJETS("🚀 Projets"), TRIER("📥 À trier");
+    JOUR("📅 Jour"), AVENIR("⏰ À venir"), DEVOIRS("📚 Devoirs"), COURSES("🛒 Courses"), PROJETS("🚀 Projets"), TRIER("📥 À trier");
 
-    fun filtre(items: List<Item>, projet: Categorie = Categorie.PRO): List<Item> = when (this) {
+    fun filtre(items: List<Item>, projet: Categorie = Categorie.PRO, jour: LocalDate = LocalDate.now()): List<Item> = when (this) {
+        JOUR -> items.filter { it.date == jour }
         AVENIR -> items.filter { it.date != null }.sortedBy { it.date }
         DEVOIRS -> items.filter { it.categorie == Categorie.DEVOIR }
         COURSES -> items.filter { it.categorie == Categorie.COURSES }

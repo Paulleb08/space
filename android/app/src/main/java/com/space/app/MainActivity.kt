@@ -1,6 +1,14 @@
 package com.space.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,11 +83,12 @@ class MainActivity : ComponentActivity() {
         val demo = intent.getBooleanExtra("demo", false) // adb: am start ... --ez demo true (screenshots)
         if (!demo) planifier(this)
         val depot = Depot(this)
+        val depart = Onglet.entries.firstOrNull { it.name == intent.getStringExtra("onglet") } ?: Onglet.AVENIR
         setContent {
             val sombre = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (sombre) darkColorScheme() else lightColorScheme()) {
                 CompositionLocalProvider(LocalCouleurs provides if (sombre) Couleurs(Noir, Papier) else Couleurs(Papier, Noir)) {
-                    Ecran(depot, demo)
+                    Ecran(depot, demo, depart)
                 }
             }
         }
@@ -100,28 +109,31 @@ fun Case(texte: String, actif: Boolean = false, onClick: () -> Unit) {
 }
 
 @Composable
-fun Ecran(depot: Depot, demo: Boolean) {
+fun Ecran(depot: Depot, demo: Boolean, depart: Onglet) {
     val ctx = LocalContext.current
     val c = LocalCouleurs.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf(if (demo) Item.exemples() else depot.cache()) }
     var statut by remember { mutableStateOf("") }
     var occupe by remember { mutableStateOf(false) }
-    var onglet by remember { mutableStateOf(Onglet.AVENIR) }
+    var cours by remember { mutableStateOf(if (demo) Item.coursExemples() else depot.edt()) }
+    var onglet by remember { mutableStateOf(depart) }
+    var jourVu by remember { mutableStateOf(LocalDate.now()) }
     var projet by remember { mutableStateOf(Categorie.PRO) }
     var mois by remember { mutableStateOf(YearMonth.now()) }
     var jour by remember { mutableStateOf<LocalDate?>(null) }
-    var reglages by remember { mutableStateOf(!demo && !depot.configure) }
+    var reglages by remember { mutableStateOf(!demo && !depot.configure && depot.cache().isEmpty()) }
 
     // One network action at a time, then a refresh of the list, the cache and the widget.
     fun lancer(action: () -> Unit = {}, ok: () -> Unit = {}) {
-        if (occupe || demo || !depot.configure) return
+        if (occupe || demo) return
         occupe = true
         statut = "Synchronisation…"
         scope.launch {
             try {
                 val avert = withContext(Dispatchers.IO) { action(); depot.rafraichir() }
                 items = depot.cache()
+                cours = depot.edt()
                 statut = avert ?: ""
                 ok()
                 SpaceWidget().updateAll(ctx)
@@ -133,11 +145,14 @@ fun Ecran(depot: Depot, demo: Boolean) {
         }
     }
     LaunchedEffect(Unit) { lancer() }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) lancer({ depot.importerEdt(jpeg(ctx, uri)) }) { onglet = Onglet.JOUR }
+    }
 
     val urgents = items.count { (it.joursRestants() ?: 99) <= 1 }
     val liste = when {
         onglet == Onglet.AVENIR && jour != null -> items.filter { it.date == jour }
-        else -> onglet.filtre(items, projet)
+        else -> onglet.filtre(items, projet, jourVu)
     }
 
     LazyColumn(Modifier.fillMaxSize().background(c.papier).systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
@@ -157,7 +172,7 @@ fun Ecran(depot: Depot, demo: Boolean) {
                 Case("→") { mois = mois.plusMonths(1) }
             }
             T("${mois.year}", 22, FontWeight.Black, Rouge)
-            T("${items.size} notes · $urgents urgentes", 12, modifier = Modifier.padding(top = 4.dp))
+            T("${items.size} notes · $urgents urgentes" + if (depot.configure || demo) "" else " · sur ce téléphone", 12, modifier = Modifier.padding(top = 4.dp))
             if (statut.isNotEmpty()) T(statut, 12, couleur = Rouge)
             Spacer(Modifier.height(12.dp))
             Ajout(occupe) { texte, cat, date, ok -> lancer({ depot.ajouter(texte, cat, date) }, ok) }
@@ -172,7 +187,13 @@ fun Ecran(depot: Depot, demo: Boolean) {
                 Spacer(Modifier.height(12.dp))
                 Grille(mois, items, jour) { jour = it }
             }
-            T(jour?.let { "DÉFINITIONS — ${it.format(DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH))}" } ?: "DÉFINITIONS",
+            if (onglet == Onglet.JOUR) {
+                Spacer(Modifier.height(12.dp))
+                Journee(jourVu, cours.filter { it.jour == jourVu.dayOfWeek.value }, { jourVu = jourVu.plusDays(it) }) {
+                    photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            }
+            T(if (onglet == Onglet.JOUR) "À FAIRE CE JOUR" else jour?.let { "DÉFINITIONS — ${it.format(DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH))}" } ?: "DÉFINITIONS",
                 16, FontWeight.Black, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
             if (liste.isEmpty()) T("Rien ici ✨", 14, couleur = c.encre.copy(alpha = .5f))
         }
@@ -315,10 +336,49 @@ fun Reglages(depot: Depot, fermer: () -> Unit, enregistre: () -> Unit) {
                 OutlinedTextField(token, { token = it }, label = { Text("Token Notion (ntn_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 OutlinedTextField(base, { base = it }, label = { Text("Base Notion (lien ou ID)") }, singleLine = true)
                 OutlinedTextField(cle, { cle = it }, label = { Text("Clé Claude (facultatif)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Sans clé Claude, choisis toi-même la catégorie.", fontSize = 12.sp)
+                Text("Sans Notion, les notes restent sur cet appareil. Avec le même Notion sur le Mac et le téléphone, elles sont partagées.", fontSize = 12.sp)
+                Text("Sans clé Claude, choisis toi-même la catégorie (la clé sert aussi à lire ton emploi du temps).", fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton({ depot.notionToken = token; depot.notionBase = base; depot.claudeCle = cle; enregistre() }) { Text("Enregistrer") } },
         dismissButton = { TextButton(fermer) { Text("Annuler") } },
     )
+}
+
+/** Day view: courses hour by hour, then the import button. */
+@Composable
+fun Journee(jour: LocalDate, cours: List<Claude.Cours>, decaler: (Long) -> Unit, importer: () -> Unit) {
+    val c = LocalCouleurs.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Case("←") { decaler(-1) }
+        T(jour.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).uppercase(), 16, FontWeight.Black,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp), lignes = 1)
+        Case("→") { decaler(1) }
+    }
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().border(2.dp, c.encre)) {
+        if (cours.isEmpty()) T("PAS DE COURS", 13, FontWeight.Bold, c.encre.copy(alpha = .5f), Modifier.padding(10.dp))
+        cours.forEachIndexed { i, k ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.encre))
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                Column(Modifier.width(64.dp).fillMaxHeight().background(c.encre).padding(6.dp)) {
+                    T(k.debut, 13, FontWeight.Black, c.papier)
+                    T(k.fin, 11, couleur = c.papier.copy(alpha = .7f))
+                }
+                Column(Modifier.padding(8.dp)) {
+                    T(k.matiere, 15, FontWeight.Bold)
+                    if (k.salle.isNotEmpty()) T(k.salle, 12, couleur = c.encre.copy(alpha = .6f))
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Case("📷 Importer une capture de mon emploi du temps", onClick = importer)
+}
+
+/** Screenshot → JPEG under 2048 px: keeps the upload small and readable for the model. */
+fun jpeg(ctx: Context, uri: Uri): ByteArray {
+    val image = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IOException("Image illisible")
+    val r = minOf(1f, 2048f / maxOf(image.width, image.height))
+    val petite = Bitmap.createScaledBitmap(image, (image.width * r).toInt().coerceAtLeast(1), (image.height * r).toInt().coerceAtLeast(1), true)
+    return ByteArrayOutputStream().also { petite.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
 }

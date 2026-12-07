@@ -30,6 +30,9 @@ jobs:
             sleep 8
             adb shell pidof com.space.app
             adb exec-out screencap -p > android/capture-android.png
+            adb shell am start -W -S -n com.space.app/.MainActivity --ez demo true --es onglet JOUR
+            sleep 6
+            adb exec-out screencap -p > android/capture-jour.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -37,3 +40,4 @@ jobs:
           path: |
             android/Space.apk
             android/capture-android.png
+            android/capture-jour.png
