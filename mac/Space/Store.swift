@@ -21,6 +21,7 @@ final class Store: ObservableObject {
     var urgents: Int { items.filter { ($0.joursRestants() ?? 99) <= 1 }.count }
 
     init() {
+        if ProcessInfo.processInfo.arguments.contains("-demo") { items = Item.exemples; return } // CI screenshot, no Notion
         Task { [weak self] in
             while let self {
                 await self.rafraichir()

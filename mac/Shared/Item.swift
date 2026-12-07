@@ -51,6 +51,22 @@ struct Item: Codable, Identifiable, Hashable {
     }
 }
 
+extension Item {
+    /// Sample notes: widget placeholder and the app's `-demo` launch (used for screenshots).
+    static var exemples: [Item] {
+        func j(_ n: Int) -> String { Item.jour.string(from: Date().addingTimeInterval(Double(n) * 86_400)) }
+        return [
+            Item(id: "1", titre: "Maquette site client", categorie: .projetPro, echeance: j(-1)),
+            Item(id: "2", titre: "Lait, œufs, pâtes", categorie: .courses, echeance: j(0)),
+            Item(id: "3", titre: "Rendre DM de physique", categorie: .devoir, echeance: j(1)),
+            Item(id: "4", titre: "Réviser partiel de maths", categorie: .devoir, echeance: j(4)),
+            Item(id: "5", titre: "Préparer voyage à Lisbonne", categorie: .projetPerso, echeance: j(9)),
+            Item(id: "6", titre: "Cadeau anniversaire Léa", categorie: .courses, echeance: j(12)),
+            Item(id: "7", titre: "idée cadeau", categorie: nil, echeance: nil),
+        ]
+    }
+}
+
 enum Onglet: String, CaseIterable, Identifiable {
     case avenir = "⏰ À venir"
     case devoirs = "📚 Devoirs"

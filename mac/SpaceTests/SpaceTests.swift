@@ -62,4 +62,18 @@ final class SpaceTests: XCTestCase {
         XCTAssertEqual(Item.libelle(jours: 1, date: Date()), "demain")
         XCTAssertEqual(Item.libelle(jours: -2, date: Date()), "en retard (2 j)")
     }
+
+    func testGrilleDuMois() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let decembre = cal.date(from: DateComponents(year: 2026, month: 12, day: 15))!
+        let cases = Calendrier.jours(decembre, calendrier: cal)
+        XCTAssertEqual(cases.count, 35)          // 1 empty cell + 31 days + 3 empty cells
+        XCTAssertNil(cases[0])                   // 1 Dec 2026 is a Tuesday: Monday cell is empty
+        XCTAssertEqual(cal.component(.day, from: cases[1]!), 1)
+        XCTAssertEqual(cal.component(.day, from: cases[31]!), 31)
+        XCTAssertNil(cases[32])
+        let fevrier = cal.date(from: DateComponents(year: 2027, month: 2, day: 1))!   // starts on a Monday, 28 days
+        XCTAssertEqual(Calendrier.jours(fevrier, calendrier: cal).count, 28)
+    }
 }

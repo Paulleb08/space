@@ -1,81 +1,133 @@
 import AppKit
 import SwiftUI
 
-/// Notion-like page: big icon and title, quiet quick-add line, underlined view tabs, to-do rows with coloured pills.
+/// Poster calendar: huge month title, crossword month grid, notes listed like crossword clues.
 struct ContentView: View {
     @EnvironmentObject var store: Store
     @State private var onglet: Onglet = .avenir
     @State private var projet: Categorie = .projetPro
+    @State private var mois = Date()
+    @State private var jourChoisi: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("🪐").font(.system(size: 64)).padding(.bottom, 8)
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Space").font(.system(size: 40, weight: .bold))
-                    Spacer()
-                    if store.occupe { ProgressView().controlSize(.small) }
-                    Button { Task { await store.rafraichir() } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless).help("Rafraîchir").keyboardShortcut("r")
-                }
-                Text("Devoirs, courses et projets — rangés pour toi.")
-                    .foregroundStyle(.secondary).padding(.top, 2).padding(.bottom, 28)
-
-                AjoutView()
-
-                onglets.padding(.top, 20)
+                entete
+                AjoutView().padding(.top, 22)
+                onglets.padding(.top, 22)
                 if onglet == .projets {
-                    Picker("", selection: $projet) {
-                        Text("💼 Pro").tag(Categorie.projetPro)
-                        Text("🏡 Perso").tag(Categorie.projetPerso)
+                    HStack(spacing: 0) {
+                        bouton("💼 Pro", actif: projet == .projetPro) { projet = .projetPro }
+                        bouton("🏡 Perso", actif: projet == .projetPerso) { projet = .projetPerso }
                     }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.top, 10)
+                    .fixedSize()
+                    .overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
+                    .padding(.top, 10)
                 }
-
                 if !store.statut.isEmpty {
-                    Text(store.statut).font(.callout).foregroundStyle(.tertiary).padding(.top, 12)
+                    Text(store.statut.uppercased())
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .opacity(0.6).padding(.top, 12)
+                }
+                if onglet == .avenir {
+                    GrilleMois(mois: mois, items: store.items, selection: $jourChoisi).padding(.top, 18)
                 }
 
-                let liste = onglet.filtre(store.items, projet: projet)
+                let liste = listeAffichee
+                Text(titreListe).font(.system(size: 13, weight: .black)).tracking(2).padding(.top, 26)
+                Rectangle().fill(Theme.encre).frame(height: 2).padding(.top, 6)
                 if liste.isEmpty && !store.occupe {
-                    Text(onglet == .avenir ? "Rien de prévu 🎉" : "Vide.")
-                        .foregroundStyle(.tertiary).padding(.top, 16)
+                    Text("RIEN DE PRÉVU").font(.system(size: 12, weight: .bold, design: .monospaced)).opacity(0.5).padding(.top, 12)
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(liste) { LigneView(item: $0) }
                 }
-                .padding(.top, 8)
             }
-            .padding(.horizontal, 48).padding(.vertical, 40)
+            .padding(.horizontal, 44).padding(.vertical, 36)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .foregroundStyle(Theme.encre)
+        .background(Theme.papier)
+    }
+
+    private var entete: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("🪐 SPACE").font(.system(size: 13, weight: .black)).tracking(3)
+                Spacer()
+                if store.occupe { ProgressView().controlSize(.small) }
+                Button { Task { await store.rafraichir() } } label: { Image(systemName: "arrow.clockwise").fontWeight(.bold) }
+                    .buttonStyle(.plain).help("Rafraîchir").keyboardShortcut("r")
+            }
+            Rectangle().fill(Theme.encre).frame(height: 4).padding(.top, 8)
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(mois.formatted(.dateTime.month(.wide)).uppercased())
+                    .font(.system(size: 68, weight: .black)).lineLimit(1).minimumScaleFactor(0.4)
+                Text(mois.formatted(.dateTime.year()))
+                    .font(.system(size: 68, weight: .black)).foregroundStyle(couleur(.devoir))
+                Spacer(minLength: 8)
+                Button { changerMois(-1) } label: { Image(systemName: "arrow.left") }.help("Mois précédent")
+                Button { changerMois(1) } label: { Image(systemName: "arrow.right") }.help("Mois suivant")
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 20, weight: .black))
+            HStack {
+                Text("DEVOIRS · COURSES · PROJETS")
+                Spacer()
+                Text("\(store.items.count) NOTES — \(store.urgents) URGENT\(store.urgents > 1 ? "S" : "")")
+            }
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            Rectangle().fill(Theme.encre).frame(height: 1).padding(.top, 8)
+        }
     }
 
     private var onglets: some View {
         let aTrier = Onglet.trier.filtre(store.items).count
-        return VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(Onglet.allCases) { o in
-                    if o != .trier || aTrier > 0 {
-                        Button { onglet = o } label: {
-                            Text(o == .trier ? "\(o.rawValue) (\(aTrier))" : o.rawValue)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(onglet == o ? .primary : .secondary)
-                                .padding(.horizontal, 8).padding(.vertical, 6)
-                                .overlay(alignment: .bottom) {
-                                    if onglet == o { Rectangle().frame(height: 2).padding(.horizontal, 8).offset(y: 1) }
-                                }
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+        return HStack(spacing: 0) {
+            ForEach(Onglet.allCases) { o in
+                if o != .trier || aTrier > 0 {
+                    bouton(o == .trier ? "\(o.rawValue) \(aTrier)" : o.rawValue, actif: onglet == o) {
+                        onglet = o
+                        jourChoisi = nil
                     }
                 }
-                Spacer()
             }
-            Divider()
         }
+        .overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
+    }
+
+    private func bouton(_ titre: String, actif: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(titre.uppercased())
+                .font(.system(size: 12, weight: .heavy))
+                .lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(actif ? Theme.papier : Theme.encre)
+                .background(actif ? Theme.encre : Color.clear)
+                .border(Theme.encre, width: 1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func changerMois(_ n: Int) {
+        mois = Calendar.current.date(byAdding: .month, value: n, to: mois) ?? mois
+        jourChoisi = nil
+    }
+
+    private var listeAffichee: [Item] {
+        let base = onglet.filtre(store.items, projet: projet)
+        guard onglet == .avenir, let jourChoisi else { return base }
+        return base.filter { $0.echeance?.hasPrefix(jourChoisi) == true }
+    }
+
+    private var titreListe: String {
+        if onglet == .avenir, let j = jourChoisi, let d = Item.jour.date(from: j) {
+            return "LE " + d.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased()
+        }
+        return onglet == .avenir ? "DÉFINITIONS — À VENIR" : "DÉFINITIONS — " + onglet.rawValue.uppercased()
     }
 }
 
@@ -88,24 +140,32 @@ struct AjoutView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("+ Nouvelle note… « rendre DM de physique vendredi »", text: $texte)
-                .textFieldStyle(.plain).font(.title3)
-                .onSubmit(ajouter)
+            HStack(spacing: 0) {
+                TextField("+ Nouvelle note… « rendre DM de physique vendredi »", text: $texte)
+                    .textFieldStyle(.plain).font(.system(size: 15, weight: .medium))
+                    .padding(10)
+                    .onSubmit(ajouter)
+                Button(action: ajouter) {
+                    Text("AJOUTER").font(.system(size: 12, weight: .black)).tracking(1)
+                        .foregroundStyle(Theme.papier)
+                        .padding(.horizontal, 16).frame(maxHeight: .infinity)
+                        .background(Theme.encre)
+                }
+                .buttonStyle(.plain)
+                .disabled(texte.trimmingCharacters(in: .whitespaces).isEmpty || store.occupe)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .overlay(Rectangle().stroke(Theme.encre, lineWidth: 2))
             HStack(spacing: 12) {
                 Picker("", selection: $categorie) {
                     Text("✨ Auto").tag(Categorie?.none)
                     ForEach(Categorie.allCases) { Text($0.label).tag(Categorie?.some($0)) }
                 }
                 .labelsHidden().fixedSize()
-                Toggle("Échéance", isOn: $avecDate).toggleStyle(.checkbox).foregroundStyle(.secondary)
+                Toggle("Échéance", isOn: $avecDate).toggleStyle(.checkbox)
                 if avecDate { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden().fixedSize() }
-                Spacer()
-                Button("Ajouter", action: ajouter)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(texte.trimmingCharacters(in: .whitespaces).isEmpty || store.occupe)
             }
             .controlSize(.small)
-            Divider().padding(.top, 4)
         }
     }
 
@@ -128,18 +188,22 @@ struct LigneView: View {
     @State private var survol = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(spacing: 12) {
             Button { Task { await store.terminer(item) } } label: {
-                Image(systemName: survol ? "checkmark.square" : "square").foregroundStyle(.secondary)
+                Rectangle().strokeBorder(Theme.encre, lineWidth: 2)
+                    .frame(width: 16, height: 16)
+                    .overlay { if survol { Image(systemName: "checkmark").font(.system(size: 10, weight: .black)) } }
             }
             .buttonStyle(.plain).help("Marquer comme fait")
 
+            CaseJour(item: item)
+
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.titre).textSelection(.enabled)
+                Text(item.titre).font(.system(size: 14, weight: .semibold)).textSelection(.enabled)
                 if let j = item.joursRestants(), let d = item.date {
-                    Text(Item.libelle(jours: j, date: d))
-                        .font(.caption)
-                        .foregroundStyle(j < 0 ? Color.red : j <= 2 ? Color.orange : Color.secondary)
+                    Text(Item.libelle(jours: j, date: d).uppercased())
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(j < 0 ? couleur(.devoir) : Theme.encre.opacity(j <= 1 ? 1 : 0.55))
                 }
             }
             Spacer(minLength: 12)
@@ -148,17 +212,16 @@ struct LigneView: View {
                     Button(c.label) { Task { await store.deplacer(item, vers: c) } }
                 }
             } label: {
-                Text(item.categorie?.label ?? "📥 À trier").font(.caption)
+                Text((item.categorie?.label ?? "📥 À trier").uppercased()).font(.system(size: 10, weight: .heavy))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(couleur(item.categorie).opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .overlay(Rectangle().stroke(Theme.encre, lineWidth: 1.5))
         }
         .disabled(store.occupe) // a refresh in progress would overwrite the change
-        .padding(.vertical, 7).padding(.horizontal, 4)
-        .background(survol ? Color.primary.opacity(0.04) : .clear, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.vertical, 8).padding(.horizontal, 4)
+        .background(survol ? Theme.encre.opacity(0.05) : Color.clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.encre).frame(height: 1) }
         .onHover { survol = $0 }
     }
 }
-

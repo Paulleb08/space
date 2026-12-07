@@ -36,7 +36,7 @@ jobs:
         working-directory: mac
         run: |
           cp -R build/Build/Products/Release/Space.app /Applications/
-          open /Applications/Space.app
+          open /Applications/Space.app --args -demo
           sleep 10
           pgrep -x Space   # fails the job if the app crashed at launch
           screencapture -x capture.png || true
